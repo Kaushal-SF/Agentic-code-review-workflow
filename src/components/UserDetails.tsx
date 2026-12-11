@@ -4,18 +4,22 @@ import { getUser, type User } from '../api/users';
 export function UserDetails({ userId }: { userId: string | null }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
 
     setUser(null);
+    setError(null);
     setIsLoading(true);
     getUser(userId)
       .then((data) => {
         if (!cancelled) setUser(data);
       })
-      .catch((err) => console.error('Failed to load user', err))
+      .catch(() => {
+        if (!cancelled) setError("Couldn't load this person's details.");
+      })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
       });
@@ -32,6 +36,8 @@ export function UserDetails({ userId }: { userId: string | null }) {
         <p className="muted">Select a person to see details.</p>
       ) : isLoading ? (
         <p className="muted">Loading details…</p>
+      ) : error ? (
+        <p className="error">{error}</p>
       ) : (
         user && (
           <dl>
