@@ -13,6 +13,7 @@ export function AddUserForm({ onCreated }: { onCreated: (user: User) => void }) 
     e.preventDefault();
     setError(null);
 
+    if (isSubmitting) return;
     if (!name.trim() || !email.includes('@')) {
       setError('Please enter a name and a valid email.');
       return;
@@ -25,7 +26,10 @@ export function AddUserForm({ onCreated }: { onCreated: (user: User) => void }) 
       setName('');
       setEmail('');
     } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.body?.error) {
+        // Validation error from the server, e.g. "Email is already taken".
+        setError(err.body.error);
+      } else {
         setError('Something went wrong. Please try again.');
       }
     } finally {
@@ -46,7 +50,7 @@ export function AddUserForm({ onCreated }: { onCreated: (user: User) => void }) 
             </option>
           ))}
         </select>
-        <button type="submit">{isSubmitting ? 'Adding…' : 'Add person'}</button>
+        <button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Adding…' : 'Add person'}</button>
       </form>
       {error && <p className="error">{error}</p>}
     </section>
