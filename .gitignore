@@ -5,3 +5,4 @@ dist
 .review-output
 src/__review__/
 *.tsbuildinfo
+review/memory/*.local.json

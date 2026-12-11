@@ -1,12 +1,13 @@
 export const meta = {
   name: 'api-resilience',
-  description: 'Check local changes for API resilience: find every API call site, review each one, prove each finding with a test',
+  description: 'Check local changes for API resilience: find every API call site, review each one, prove each finding with a test, learn from it',
   whenToUse: 'Before opening a PR, on React + TypeScript changes that call the API',
   phases: [
-    { title: 'Discover', detail: 'list every API call site in the local changes' },
-    { title: 'Review', detail: 'one reviewer per call site: rules R1-R8 + failure scenarios' },
+    { title: 'Discover', detail: 'list every API call site in the local changes; load accepted memory' },
+    { title: 'Review', detail: 'one reviewer per call site: rules R1-R8, failure scenarios, known patterns' },
     { title: 'Verify', detail: 'write and run a test per finding; unproven findings are dropped' },
     { title: 'Report', detail: 'merge, rank, coverage matrix' },
+    { title: 'Learn', detail: 'propose memory entries from proven findings (you approve them with /review-memory)' },
   ],
 }
 
@@ -14,6 +15,8 @@ export const meta = {
 // Settings
 // ---------------------------------------------------------------------------
 const base = (args && args.base) || 'main'
+const MEMORY_FILE = 'review/memory/lessons.local.json'
+const MAX_MEMORY = 12 // most memory entries given to each reviewer
 const RULES = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8']
 const RULE_NAMES = {
   R1: 'Errors reach the user',
@@ -29,6 +32,20 @@ const RULE_NAMES = {
 // ---------------------------------------------------------------------------
 // Schemas (structured output keeps every step machine-checkable)
 // ---------------------------------------------------------------------------
+const MEMORY_ENTRY = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    kind: { type: 'string', enum: ['pattern', 'suppression', 'fact'] },
+    rule: { type: 'string' },
+    title: { type: 'string' },
+    detect: { type: 'string' },
+    fix: { type: 'string' },
+    seen: { type: 'number' },
+  },
+  required: ['id', 'kind', 'title', 'detect'],
+}
+
 const DISCOVER_SCHEMA = {
   type: 'object',
   properties: {
@@ -48,8 +65,9 @@ const DISCOVER_SCHEMA = {
         required: ['id', 'file', 'line', 'apiFunction', 'component', 'kind'],
       },
     },
+    memory: { type: 'array', items: MEMORY_ENTRY, description: 'accepted entries only' },
   },
-  required: ['changedFiles', 'sites'],
+  required: ['changedFiles', 'sites', 'memory'],
 }
 
 const REVIEW_SCHEMA = {
@@ -80,9 +98,15 @@ const REVIEW_SCHEMA = {
           scenario: { type: 'string' },
           userImpact: { type: 'string' },
           fix: { type: 'string' },
+          memoryId: { type: 'string', description: 'id of the known pattern this matches, if any' },
         },
         required: ['rule', 'line', 'problem', 'scenario', 'userImpact', 'fix'],
       },
+    },
+    suppressed: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'ids of suppression entries that stopped you reporting something',
     },
   },
   required: ['ruleChecks', 'findings'],
@@ -109,8 +133,18 @@ const VERIFY_SCHEMA = {
   required: ['testFile', 'verdicts'],
 }
 
+const LEARN_SCHEMA = {
+  type: 'object',
+  properties: {
+    updated: { type: 'array', items: { type: 'string' }, description: 'ids whose seen count went up' },
+    proposed: { type: 'array', items: { type: 'string' }, description: 'ids of new proposed entries' },
+    retireCandidates: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['updated', 'proposed', 'retireCandidates'],
+}
+
 // ---------------------------------------------------------------------------
-// 1. DISCOVER: list every API call site. No judging here.
+// 1. DISCOVER: list every API call site (no judging) and load memory.
 // ---------------------------------------------------------------------------
 phase('Discover')
 const discovery = await agent(
@@ -119,20 +153,40 @@ const discovery = await agent(
 Steps (run these exact commands):
 1. Changed files:
    git diff --name-only ${base}...HEAD ; git diff --name-only HEAD ; git ls-files --others --exclude-standard
-   Keep files under src/ ending in .ts/.tsx. Drop tests (*.test.*), src/mocks/, src/test/, src/__review__/, and src/api/ itself.
+   Keep files under src/ ending in .ts/.tsx. Drop tests (*.test.*), src/mocks/, src/test/, src/__review__/,
+   src/__regression__/, and src/api/ itself.
 2. For each kept file, find the API functions it imports:
    grep -nE "from '(\\.\\./)+api/" <file>
    Then find every line that CALLS one of those functions, plus any direct fetch( call:
    grep -nE "\\b(<fn1>|<fn2>|fetch)\\(" <file>
 3. One entry per call expression. Include calls passed to a hook (e.g. useAsync(() => getX())).
    kind = "mutation" for create/update/delete calls, otherwise "query".
-   id = lowercase component name + "-" + function name.`,
-  { phase: 'Discover', label: 'discover call sites', schema: DISCOVER_SCHEMA, effort: 'low' },
+   id = lowercase component name + "-" + function name.
+4. Memory: if ${MEMORY_FILE} exists, read it and return in "memory" every entry whose status is
+   "accepted" (copy id, kind, rule, title, detect, fix, seen). Ignore proposed, rejected and retired
+   entries. If the file does not exist, return an empty list. Do not create or change the file.`,
+  { phase: 'Discover', label: 'discover call sites + memory', schema: DISCOVER_SCHEMA, effort: 'low' },
 )
 
 const sites = (discovery && discovery.sites) || []
-log(`Found ${sites.length} API call site(s) in ${(discovery && discovery.changedFiles.length) || 0} changed file(s).`)
+const allMemory = (discovery && discovery.memory) || []
+// Patterns seen most often first; suppressions and facts always kept ahead of rarer patterns.
+const memory = [...allMemory]
+  .sort((a, b) => (a.kind === 'pattern') - (b.kind === 'pattern') || (b.seen || 0) - (a.seen || 0))
+  .slice(0, MAX_MEMORY)
+if (allMemory.length > MAX_MEMORY) log(`Memory: using ${MAX_MEMORY} of ${allMemory.length} accepted entries (cap). Dropped: ${allMemory.slice(MAX_MEMORY).map((m) => m.id).join(', ')}`)
+log(`Found ${sites.length} API call site(s) in ${(discovery && discovery.changedFiles.length) || 0} changed file(s). Memory: ${memory.length} accepted entr${memory.length === 1 ? 'y' : 'ies'}.`)
 if (!sites.length) return { report: 'No API call sites in the local changes. Nothing to check.', sites: [] }
+
+const memoryBlock = memory.length
+  ? `\nTHE DEVELOPER'S REVIEW MEMORY (accepted lessons from earlier reviews):
+${memory.map((m) => `- [${m.kind}] ${m.id}${m.rule ? ` (${m.rule})` : ''}: ${m.title}. ${m.detect}${m.fix ? ` Fix: ${m.fix}` : ''}`).join('\n')}
+How to use it:
+- pattern: a mistake this developer has made before. Check this call site for it specifically. If a finding
+  matches it, set memoryId to its id.
+- suppression: something judged NOT a problem. Do not report it; list its id in "suppressed" if it applied.
+- fact: background about this codebase. Use it as context.\n`
+  : ''
 
 // ---------------------------------------------------------------------------
 // 2. REVIEW + 3. VERIFY: one pipeline per call site.
@@ -149,7 +203,7 @@ const results = await pipeline(
       `You review ONE API call site for resilience. Nothing else.
 
 Call site: ${site.apiFunction}() in ${site.component} (${site.file}:${site.line}), a ${site.kind}.
-
+${memoryBlock}
 1. Read review/checklist.md (rules R1-R8).
 2. Read ${site.file} fully, plus every hook/helper the call goes through (src/hooks, src/api/client.ts)
    and the parent that renders it if state is passed down.
@@ -223,6 +277,7 @@ for (const { site, review, verify } of done) {
     else unverified.push(item)
   })
 }
+const suppressedIds = [...new Set(done.flatMap((d) => d.review.suppressed || []))]
 
 const rank = { R1: 1, R7: 2, R4: 3, R5: 4, R6: 5, R2: 6, R3: 7, R8: 8 }
 proven.sort((a, b) => rank[a.rule] - rank[b.rule])
@@ -241,18 +296,22 @@ const matrix = [
 ].join('\n')
 
 const fmt = (f, n) =>
-  `### ${n}. [${f.rule} ${RULE_NAMES[f.rule]}] ${f.site.file}:${f.line}\n` +
-  `**Problem:** ${f.problem}\n\n**Scenario:** ${f.scenario}\n\n**User impact:** ${f.userImpact}\n\n` +
+  `### ${n}. [${f.rule} ${RULE_NAMES[f.rule]}] ${f.site.file}:${f.line}` +
+  (f.memoryId ? ` 🔁 seen before: \`${f.memoryId}\`` : '') +
+  `\n**Problem:** ${f.problem}\n\n**Scenario:** ${f.scenario}\n\n**User impact:** ${f.userImpact}\n\n` +
   `**Fix:** ${f.fix}\n\n` +
   (f.verdict ? `**Proof:** \`${f.testFile}\` › "${f.verdict.testName}"\n> ${f.verdict.evidence}\n` : '')
 
 const verdict = proven.length ? 'NOT READY ❌' : unverified.length ? 'READY WITH NOTES ⚠️' : 'READY ✅'
+const repeats = proven.filter((f) => f.memoryId)
 
-const report = [
+const reportHead = [
   `# API resilience check: ${verdict}`,
   ``,
   `Base: \`${base}\` · ${sites.length} API call sites · ${done.length * RULES.length} rule checks · ` +
     `${proven.length} proven · ${unverified.length} unverified · ${refutedCount} refuted by test and dropped`,
+  `Memory: ${memory.length} accepted entries used · ${repeats.length} finding(s) repeat a known pattern · ` +
+    `${suppressedIds.length} suppression(s) applied`,
   ``,
   `## Coverage (every call site × every rule)`,
   matrix,
@@ -263,7 +322,84 @@ const report = [
   unverified.length ? `## Unverified (could not be proven with a test; review by hand)\n` + unverified.map((f, i) => fmt(f, i + 1)).join('\n') : '',
 ].join('\n')
 
+// ---------------------------------------------------------------------------
+// 5. LEARN: turn proven findings into memory PROPOSALS. Nothing is used
+//    until the developer accepts it with /review-memory.
+// ---------------------------------------------------------------------------
+phase('Learn')
+const learnInput = proven.map((f) => ({
+  rule: f.rule,
+  file: `${f.site.file}:${f.line}`,
+  component: f.site.component,
+  problem: f.problem,
+  fix: f.fix,
+  memoryId: f.memoryId || null,
+  evidence: `${f.testFile} › ${f.verdict.testName}`,
+}))
+const helperPasses = done.flatMap(({ site, review }) =>
+  review.ruleChecks
+    .filter((c) => c.status === 'pass' && /useAsync|helper|hook|client\.ts/i.test(c.reason))
+    .map((c) => `${site.component} ${c.rule}: ${c.reason}`),
+)
+
+const learned = await agent(
+  `You maintain the developer's personal review memory in ${MEMORY_FILE}. Only learn from PROVEN findings.
+
+If the file does not exist, create it as: {"version": 1, "runs": 0, "entries": []}
+Get today's date with: date +%F
+
+This run's proven findings (each has a failing test):
+${JSON.stringify(learnInput, null, 2)}
+
+Things reviewers judged fine because a shared helper handles them:
+${helperPasses.slice(0, 10).join('\n') || '(none)'}
+
+Accepted memory entries used in this run: ${memory.map((m) => m.id).join(', ') || '(none)'}
+
+Update the file:
+1. Increment "runs" by 1.
+2. For each proven finding that matches an existing entry (same mistake, any status except "rejected"):
+   seen += 1, lastSeen = today, runsSinceSeen = 0, and add the file to "examples" (max 5, newest first).
+   Never change an entry's status, and never re-propose a "rejected" one.
+3. For each proven finding that matches no entry: add ONE entry per distinct mistake (merge findings
+   that are the same mistake in different places):
+   {"id": "<kebab-case, describes the mistake, e.g. optimistic-update-no-rollback>", "kind": "pattern",
+    "rule": "<R#>", "status": "proposed", "title": "<one line>",
+    "detect": "<how to spot it in code, one or two sentences, not tied to one file>",
+    "fix": "<one sentence>", "examples": ["<file:line>"], "evidence": "<test file › test name>",
+    "seen": 1, "firstSeen": today, "lastSeen": today, "runsSinceSeen": 0}
+   A mistake that is specific to the API client or out of scope is not a pattern: skip it.
+4. Optionally add at most 2 "fact" entries (status "proposed") for shared helpers reviewers relied on,
+   e.g. "useAsync handles loading, errors and stale responses". Skip if a fact like it exists.
+5. For every "accepted" pattern NOT seen in this run, runsSinceSeen += 1. List those with
+   runsSinceSeen >= 20 as retireCandidates (do not change their status).
+6. Keep the JSON valid and pretty-printed (2 spaces). Change nothing else.
+
+Return the ids you updated, the ids you proposed, and the retire candidates.`,
+  { phase: 'Learn', label: 'update memory proposals', schema: LEARN_SCHEMA, effort: 'low' },
+)
+
+const learnSection = learned
+  ? [
+      ``,
+      `## Memory`,
+      learned.updated.length ? `Seen again: ${learned.updated.map((x) => `\`${x}\``).join(', ')}` : '',
+      learned.proposed.length
+        ? `New proposals: ${learned.proposed.map((x) => `\`${x}\``).join(', ')}. Run \`/review-memory\` to accept or reject them.`
+        : 'No new proposals.',
+      learned.retireCandidates.length ? `Not seen in 20+ runs, consider retiring: ${learned.retireCandidates.map((x) => `\`${x}\``).join(', ')}` : '',
+    ].filter(Boolean).join('\n')
+  : `\n## Memory\nThe memory update failed; nothing was learned from this run.`
+
 return {
-  report,
-  stats: { sites: sites.length, proven: proven.length, unverified: unverified.length, refuted: refutedCount },
+  report: reportHead + '\n' + learnSection,
+  stats: {
+    sites: sites.length,
+    proven: proven.length,
+    unverified: unverified.length,
+    refuted: refutedCount,
+    memoryUsed: memory.length,
+    repeats: repeats.length,
+    proposed: learned ? learned.proposed.length : 0,
+  },
 }

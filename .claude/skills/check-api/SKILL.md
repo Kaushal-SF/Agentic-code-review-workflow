@@ -7,6 +7,10 @@ Run the saved **api-resilience** workflow with the Workflow tool
 (`name: "api-resilience"`). If the user named a base branch, pass it as
 `args: { "base": "<branch>" }`; otherwise pass no args (defaults to `main`).
 
-When it finishes, show the user the report it returns as is. Then ask
-whether they want to keep the proof tests (in `src/__review__/`) as
-regression tests, and whether to apply any of the suggested fixes.
+When it finishes, show the user the report it returns as is. Then:
+
+- If the report lists new memory proposals, tell the user to run
+  `/review-memory` to accept or reject them. Do not accept them yourself.
+- Ask whether to apply any of the suggested fixes.
+- If the user says a finding is a false alarm, suggest
+  `/review-memory dismiss <what> because <reason>` so it is not reported again.
