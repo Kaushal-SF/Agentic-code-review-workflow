@@ -10,6 +10,17 @@ Both use the same checklist (`review/checklist.md`) and target one area only:
 **API integration resilience**: error handling, loading, empty states,
 race conditions, duplicate requests, rollback.
 
+## Choose what to review
+
+| Command | Reviews |
+|---|---|
+| `/check-api` | Everything: commits on this branch + uncommitted + new files |
+| `/check-api uncommitted` | Only uncommitted work (quick check while coding) |
+| `/check-api branch` | Only committed work on this branch (before opening a PR) |
+
+Add `base <branch>` to compare with a branch other than `main`, or `dry-run`
+to see which API call sites are in scope without reviewing them.
+
 ## Review memory (personal)
 
 The workflow learns from its own reviews. Its last step proposes a lesson for

@@ -71,6 +71,16 @@ In Claude Code:
 /check-api
 ```
 
+Choose which changes to review:
+
+| Command | Reviews |
+|---|---|
+| `/check-api` or `/check-api all` | Commits on this branch + uncommitted + new files |
+| `/check-api uncommitted` | Only what is not committed yet (staged, unstaged, new files) |
+| `/check-api branch` | Only the commits on this branch: what the PR will contain |
+| `… base <name>` | Compare with another branch instead of `main` |
+| `… dry-run` | List the API call sites in scope without reviewing them |
+
 It goes through four steps: **Discover** (find every API call site) →
 **Review** (one reviewer per call site, every rule) → **Verify** (write and
 run a test per finding; drop what can't be proven) → **Report** (coverage

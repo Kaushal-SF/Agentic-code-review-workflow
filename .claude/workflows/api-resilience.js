@@ -15,6 +15,27 @@ export const meta = {
 // Settings
 // ---------------------------------------------------------------------------
 const base = (args && args.base) || 'main'
+// scope: which changes to review
+//   'all'         (default) committed on this branch + uncommitted + new untracked files
+//   'uncommitted' only what is not committed yet: staged, unstaged and new untracked files
+//   'branch'      only what is committed on this branch since it left the base (what a PR would contain)
+const SCOPES = {
+  all: {
+    label: `everything: commits since \`${base}\` + uncommitted + new files`,
+    commands: `git diff --name-only ${base}...HEAD ; git diff --name-only HEAD ; git ls-files --others --exclude-standard`,
+  },
+  uncommitted: {
+    label: 'uncommitted changes only (staged, unstaged and new files)',
+    commands: `git diff --name-only HEAD ; git ls-files --others --exclude-standard`,
+  },
+  branch: {
+    label: `committed changes on this branch since \`${base}\``,
+    commands: `git diff --name-only ${base}...HEAD`,
+  },
+}
+const scope = (args && args.scope) || 'all'
+if (!SCOPES[scope]) return { report: `Unknown scope "${scope}". Use one of: ${Object.keys(SCOPES).join(', ')}.` }
+const dryRun = !!(args && args.dryRun) // list call sites only, review nothing
 const MEMORY_FILE = 'review/memory/lessons.local.json'
 const MAX_MEMORY = 12 // most memory entries given to each reviewer
 const RULES = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8']
@@ -50,6 +71,11 @@ const DISCOVER_SCHEMA = {
   type: 'object',
   properties: {
     changedFiles: { type: 'array', items: { type: 'string' } },
+    uncommittedFiles: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'output of: git diff --name-only HEAD ; git ls-files --others --exclude-standard (all files, unfiltered)',
+    },
     sites: {
       type: 'array',
       items: {
@@ -67,7 +93,7 @@ const DISCOVER_SCHEMA = {
     },
     memory: { type: 'array', items: MEMORY_ENTRY, description: 'accepted entries only' },
   },
-  required: ['changedFiles', 'sites', 'memory'],
+  required: ['changedFiles', 'uncommittedFiles', 'sites', 'memory'],
 }
 
 const REVIEW_SCHEMA = {
@@ -151,9 +177,11 @@ const discovery = await agent(
   `List every API call site in the developer's local changes. Do NOT judge the code, only list.
 
 Steps (run these exact commands):
-1. Changed files:
-   git diff --name-only ${base}...HEAD ; git diff --name-only HEAD ; git ls-files --others --exclude-standard
-   Keep files under src/ ending in .ts/.tsx. Drop tests (*.test.*), src/mocks/, src/test/, src/__review__/,
+1. Changed files (scope: ${scope}). Run exactly this, nothing more:
+   ${SCOPES[scope].commands}
+   Also run: git diff --name-only HEAD ; git ls-files --others --exclude-standard
+   and return its full output as uncommittedFiles (this is only for a warning; do not add it to changedFiles).
+   From the changed files, drop files that no longer exist on disk. Keep files under src/ ending in .ts/.tsx. Drop tests (*.test.*), src/mocks/, src/test/, src/__review__/,
    src/__regression__/, and src/api/ itself.
 2. For each kept file, find the API functions it imports:
    grep -nE "from '(\\.\\./)+api/" <file>
@@ -175,8 +203,28 @@ const memory = [...allMemory]
   .sort((a, b) => (a.kind === 'pattern') - (b.kind === 'pattern') || (b.seen || 0) - (a.seen || 0))
   .slice(0, MAX_MEMORY)
 if (allMemory.length > MAX_MEMORY) log(`Memory: using ${MAX_MEMORY} of ${allMemory.length} accepted entries (cap). Dropped: ${allMemory.slice(MAX_MEMORY).map((m) => m.id).join(', ')}`)
+log(`Scope: ${SCOPES[scope].label}.`)
+if (scope === 'branch' && discovery && discovery.uncommittedFiles.length) {
+  log(`Note: you have ${discovery.uncommittedFiles.length} uncommitted file(s). Reviewers read files as they are on disk, so uncommitted edits inside the reviewed files are seen too.`)
+}
 log(`Found ${sites.length} API call site(s) in ${(discovery && discovery.changedFiles.length) || 0} changed file(s). Memory: ${memory.length} accepted entr${memory.length === 1 ? 'y' : 'ies'}.`)
-if (!sites.length) return { report: 'No API call sites in the local changes. Nothing to check.', sites: [] }
+if (!sites.length) return { report: `No API call sites in scope (${SCOPES[scope].label}). Nothing to check.`, sites: [] }
+if (dryRun) {
+  return {
+    report: [
+      `# API resilience check: dry run`,
+      ``,
+      `Scope: ${SCOPES[scope].label} · ${sites.length} API call sites · ${memory.length} accepted memory entries`,
+      ``,
+      `| Call site | File | Kind |`,
+      `|---|---|---|`,
+      ...sites.map((s) => `| ${s.component} → ${s.apiFunction}() | ${s.file}:${s.line} | ${s.kind} |`),
+      ``,
+      `Changed files in scope: ${discovery.changedFiles.join(', ') || '(none)'}`,
+    ].join('\n'),
+    sites,
+  }
+}
 
 const memoryBlock = memory.length
   ? `\nTHE DEVELOPER'S REVIEW MEMORY (accepted lessons from earlier reviews):
@@ -308,7 +356,8 @@ const repeats = proven.filter((f) => f.memoryId)
 const reportHead = [
   `# API resilience check: ${verdict}`,
   ``,
-  `Base: \`${base}\` · ${sites.length} API call sites · ${done.length * RULES.length} rule checks · ` +
+  `Scope: ${SCOPES[scope].label}`,
+  `${sites.length} API call sites · ${done.length * RULES.length} rule checks · ` +
     `${proven.length} proven · ${unverified.length} unverified · ${refutedCount} refuted by test and dropped`,
   `Memory: ${memory.length} accepted entries used · ${repeats.length} finding(s) repeat a known pattern · ` +
     `${suppressedIds.length} suppression(s) applied`,
