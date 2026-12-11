@@ -1,3 +1,4 @@
+import { ApiError } from '../api/client';
 import { deleteUser, type User } from '../api/users';
 
 interface Props {
@@ -12,10 +13,11 @@ export function DeleteUserButton({ user, onRemove, onRestore, onError }: Props) 
     onRemove(user.id);
     try {
       await deleteUser(user.id);
-    } catch {
-      // Roll back the optimistic removal and tell the user.
+    } catch (err) {
+      // Roll back the optimistic removal and tell the user why, if the server said.
       onRestore();
-      onError(`Couldn't delete ${user.name}. Please try again.`);
+      const reason = err instanceof ApiError && err.body?.error ? err.body.error : 'Please try again.';
+      onError(`Couldn't delete ${user.name}. ${reason}`);
     }
   };
 
