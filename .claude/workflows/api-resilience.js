@@ -158,7 +158,10 @@ Call site: ${site.apiFunction}() in ${site.component} (${site.file}:${site.line}
    responses arrive out of order, the user double-clicks, or the component unmounts mid-request.
    Trace the actual code path for each scenario.
 5. Report a finding only for a "fail", with the user-visible impact. If a shared helper already
-   handles it, it is a pass.`,
+   handles it, it is a pass.
+6. Scope: report only problems whose cause is in code this change added or modified. Files the change
+   does not touch (e.g. src/api/client.ts) are context, not review targets: if the root cause is there,
+   mark the rule "pass" and mention it in the reason, but do not report a finding.`,
       { phase: 'Review', label: `review ${site.id}`, schema: REVIEW_SCHEMA },
     ),
 
@@ -182,6 +185,10 @@ Write ONE test file: ${testFile}
 - One test per finding. Each test asserts the CORRECT behaviour (what the user should see).
   So: test FAILS -> the problem is real (proven). Test PASSES -> the claim is wrong (refuted).
 - Test through the UI (render, click, type, findBy...), not internals.
+- Assert ONLY what the user sees or what the server receives (rendered text, roles, number of requests).
+  Never assert on console calls, internal state, function calls or exact wording a fix may change:
+  match messages loosely (e.g. /could(n't| not) (load|delete)|failed|error/i).
+- The test must PASS once the problem is fixed in any reasonable way, so it can stay as a regression test.
 - Do NOT modify any source file outside src/__review__/.
 
 Run: npx vitest run ${testFile}
