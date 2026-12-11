@@ -1,0 +1,1 @@
+{"root":["./src/App.test.tsx","./src/App.tsx","./src/main.tsx","./src/api/client.ts","./src/components/DemoControls.tsx","./src/hooks/useAsync.ts","./src/mocks/browser.ts","./src/mocks/db.ts","./src/mocks/demoConfig.ts","./src/mocks/handlers.ts","./src/mocks/server.ts","./src/test/setup.ts","./vite.config.ts"],"version":"5.9.3"}
