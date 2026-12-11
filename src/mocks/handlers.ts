@@ -56,6 +56,32 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.get('/api/projects', async () => {
+    await latency(400);
+    const failed = failIfConfigured();
+    if (failed) return failed;
+    return HttpResponse.json(db.projects.filter((p) => !p.archived));
+  }),
+
+  http.post('/api/projects', async ({ request }) => {
+    await latency(600);
+    const failed = failIfConfigured();
+    if (failed) return failed;
+    const { name } = (await request.json()) as { name: string };
+    const project = { id: `p${Date.now()}`, name, archived: false };
+    db.projects.push(project);
+    return HttpResponse.json(project, { status: 201 });
+  }),
+
+  http.post('/api/projects/:id/archive', async ({ params }) => {
+    await latency(500);
+    if (isBrowser && (demoConfig.failAll || demoConfig.failDeletes)) {
+      return HttpResponse.json({ error: 'Could not archive project' }, { status: 500 });
+    }
+    db.projects = db.projects.map((p) => (p.id === params.id ? { ...p, archived: true } : p));
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get('/api/stats', async () => {
     await latency(300);
     const failed = failIfConfigured();

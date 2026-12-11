@@ -13,9 +13,23 @@ const seed: DbUser[] = [
   { id: '5', name: 'Diana Ross', email: 'diana@example.com', role: 'engineer' },
 ];
 
+export interface DbProject {
+  id: string;
+  name: string;
+  archived: boolean;
+}
+
+const projectSeed: DbProject[] = [
+  { id: 'p1', name: 'Website redesign', archived: false },
+  { id: 'p2', name: 'Mobile app', archived: false },
+  { id: 'p3', name: 'Billing migration', archived: false },
+];
+
 export const db = {
   users: [...seed],
+  projects: projectSeed.map((p) => ({ ...p })),
   reset() {
     this.users = [...seed];
+    this.projects = projectSeed.map((p) => ({ ...p }));
   },
 };

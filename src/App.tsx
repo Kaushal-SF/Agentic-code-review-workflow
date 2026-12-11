@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AddUserForm } from './components/AddUserForm';
 import { DemoControls } from './components/DemoControls';
+import { ProjectList } from './components/ProjectList';
 import { TeamStats } from './components/TeamStats';
 import { UserDetails } from './components/UserDetails';
 import { UserList } from './components/UserList';
@@ -19,6 +20,7 @@ export function App() {
         <AddUserForm onCreated={() => setRefreshKey((k) => k + 1)} />
         <UserList refreshKey={refreshKey} onSelect={setSelectedId} />
         <UserDetails userId={selectedId} />
+        <ProjectList />
       </main>
       <DemoControls />
     </div>

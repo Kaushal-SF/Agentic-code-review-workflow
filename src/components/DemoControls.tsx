@@ -5,7 +5,7 @@ type Key = keyof typeof demoConfig;
 
 const LABELS: Record<Key, string> = {
   failAll: 'All requests fail (500)',
-  failDeletes: 'Deletes fail (500)',
+  failDeletes: 'Deletes and archives fail (500)',
   realisticLatency: 'Realistic latency',
 };
 
