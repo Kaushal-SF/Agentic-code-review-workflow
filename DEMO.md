@@ -1,0 +1,96 @@
+# Running the demo
+
+A 20–25 minute session: **a single custom agent vs. an agentic review
+workflow**, on the same local change, with the same checklist.
+
+## Setup (once)
+
+```bash
+git clone https://github.com/Kaushal-SF/agentic-code-review-workflow
+```
+
+```bash
+cd agentic-code-review-workflow && npm install
+```
+
+Open the folder in VS Code. You need the **Claude Code** extension (or
+`claude` in the VS Code terminal).
+
+## Branches
+
+| Branch | What it is |
+|---|---|
+| `main` | Base app + the review tooling (checklist, custom agent, workflow) |
+| `feature/users` | **The local change to review**: the Users feature (list, search, details, add, delete) |
+| `solution` | The same feature with the problems fixed |
+
+```bash
+git checkout feature/users
+```
+
+## What's in the repo
+
+| Path | Role |
+|---|---|
+| `review/checklist.md` | Rules R1–R8. **Both reviewers use this same file**, so the comparison is fair |
+| `.claude/agents/api-reviewer.md` | Contender 1: a single custom agent |
+| `.claude/workflows/api-resilience.js` | Contender 2: the agentic workflow |
+| `.claude/skills/check-api/SKILL.md` | `/check-api`: the entry point that starts the workflow |
+| `src/mocks/` | The fake API (MSW). No real backend needed |
+
+## Show the bugs in the browser (optional, 1–2 min)
+
+```bash
+npm run dev
+```
+
+The happy path works, and the existing tests pass (`npm test`). Then use the
+yellow **Demo controls** panel:
+
+- **All requests fail**, then type in search → the list spins forever
+- **Realistic latency** on, type `a`, `n`, `and` quickly → results for the wrong query
+- **Deletes fail**, delete someone → they vanish, then come back on refresh
+- Add a person with email `ana@example.com` → nothing happens, no message
+
+## Run contender 1: the custom agent
+
+In Claude Code:
+
+```
+Use the api-reviewer agent to review my local changes before I open a PR.
+```
+
+## Run contender 2: the workflow
+
+In Claude Code:
+
+```
+/check-api
+```
+
+It goes through four steps: **Discover** (find every API call site) →
+**Review** (one reviewer per call site, every rule) → **Verify** (write and
+run a test per finding; drop what can't be proven) → **Report** (coverage
+matrix + proven findings).
+
+The proof tests are written to `src/__review__/` (git-ignored). Run them yourself:
+
+```bash
+npx vitest run src/__review__
+```
+
+Then switch to `solution`, where the problems are fixed, and run them
+again. The proof tests are written to check only what the user sees, so they
+should pass on the fixed code.
+
+```bash
+git checkout solution && npx vitest run src/__review__
+```
+
+## Tips for the recording
+
+- **Pre-record both runs.** The workflow takes several minutes, and AI output
+  varies from run to run. Play the recording, or start the workflow at the
+  beginning of the session and come back to it.
+- Keep the answer key (which bugs were planted where) **out of the repo**, so
+  neither reviewer can read it.
