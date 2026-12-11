@@ -10,6 +10,14 @@ Both use the same checklist (`review/checklist.md`) and target one area only:
 **API integration resilience**: error handling, loading, empty states,
 race conditions, duplicate requests, rollback.
 
+## Review memory (personal)
+
+The workflow learns from its own reviews. Its last step proposes a lesson for
+every proven finding; you accept or reject them with `/review-memory`.
+Accepted lessons are given to reviewers on the next run, and a repeated
+mistake is marked 🔁 *seen before*. The memory file is personal and
+git-ignored: see `review/memory/README.md`.
+
 ## Run the app
 
 ```bash
