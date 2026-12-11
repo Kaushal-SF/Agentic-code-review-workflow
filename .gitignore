@@ -3,3 +3,5 @@ dist
 *.log
 .DS_Store
 .review-output
+src/__review__/
+*.tsbuildinfo
